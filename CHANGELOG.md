@@ -1,5 +1,11 @@
 # Changelog
 
+## 🚀 Version 1.2.2 (November 2026)
+
+### 🐛 Bug Fixes
+
+- **Smart Search tables match Joomla's own**: The two Smart Search table fixes now recreate `finder_tokens` and `finder_tokens_aggregate` exactly as Joomla does: the `term` and `stem` columns use the collation of the `finder_terms` table's `term` column, the rest of the table uses the collation of its `language` column, and the indexes are Joomla's own. Before, the `language` column got the `term` collation. Smart Search worked either way.
+
 ## 🚀 Version 1.2.1 (November 2026)
 
 ### 🔧 Improvements

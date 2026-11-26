@@ -3,6 +3,14 @@
     <changelog>
         <element>com_csquirkydbfixes</element>
         <type>component</type>
+        <version>1.2.2</version>
+        <fix>
+            <item>The two Smart Search table fixes now recreate the finder_tokens and finder_tokens_aggregate tables exactly as Joomla does, with the same collations and indexes. Smart Search worked either way.</item>
+        </fix>
+    </changelog>
+    <changelog>
+        <element>com_csquirkydbfixes</element>
+        <type>component</type>
         <version>1.2.1</version>
         <change>
             <item>Updates and the changelog now come from cybersalt.com, so new versions show up under System &gt; Update &gt; Extensions. Sites on 1.2.0 or older install this version by hand once.</item>

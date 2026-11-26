@@ -2,6 +2,15 @@
     <h1>Changelog - CS Quirky DB Fixes</h1>
 
     <div class="version">
+        <h2>🚀 Version 1.2.2 <span class="version-badge">November 2026</span></h2>
+
+        <h3>🐛 Bug Fixes</h3>
+        <ul>
+            <li><strong>Smart Search tables match Joomla's own</strong>: The two Smart Search table fixes now recreate <code>finder_tokens</code> and <code>finder_tokens_aggregate</code> exactly as Joomla does: the <code>term</code> and <code>stem</code> columns use the collation of the <code>finder_terms</code> table's <code>term</code> column, the rest of the table uses the collation of its <code>language</code> column, and the indexes are Joomla's own. Before, the <code>language</code> column got the <code>term</code> collation. Smart Search worked either way.</li>
+        </ul>
+    </div>
+
+    <div class="version">
         <h2>🚀 Version 1.2.1 <span class="version-badge">November 2026</span></h2>
 
         <h3>🔧 Improvements</h3>

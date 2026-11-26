@@ -103,8 +103,10 @@ class FixesModel extends BaseDatabaseModel
                 'reference'       => '',
                 'diagnostic_key'  => 'COM_CSQUIRKYDBFIXES_FINDER_TOKENS_MISSING',
                 'sql_code'        => "CREATE TABLE IF NOT EXISTS `#__finder_tokens` (\n"
-                    . "  `term` varchar(75) NOT NULL,\n"
-                    . "  `stem` varchar(75) NOT NULL DEFAULT '',\n"
+                    . "  `term` varchar(75) CHARACTER SET utf8mb4\n"
+                    . "    COLLATE {same as finder_terms.term} NOT NULL,\n"
+                    . "  `stem` varchar(75) CHARACTER SET utf8mb4\n"
+                    . "    COLLATE {same as finder_terms.term} NOT NULL DEFAULT '',\n"
                     . "  `common` tinyint unsigned NOT NULL DEFAULT 0,\n"
                     . "  `phrase` tinyint unsigned NOT NULL DEFAULT 0,\n"
                     . "  `weight` float unsigned NOT NULL DEFAULT 1,\n"
@@ -112,9 +114,10 @@ class FixesModel extends BaseDatabaseModel
                     . "  `language` char(7) NOT NULL DEFAULT '',\n"
                     . "  KEY `idx_word` (`term`),\n"
                     . "  KEY `idx_stem` (`stem`),\n"
-                    . "  KEY `idx_context` (`context`)\n"
+                    . "  KEY `idx_context` (`context`),\n"
+                    . "  KEY `idx_language` (`language`)\n"
                     . ") ENGINE=MEMORY DEFAULT CHARSET=utf8mb4\n"
-                    . "  DEFAULT COLLATE={auto-detected from database};",
+                    . "  DEFAULT COLLATE={same as finder_terms};",
             ],
             'finder_tokens_aggregate' => [
                 'id'              => 'finder_tokens_aggregate',
@@ -127,8 +130,10 @@ class FixesModel extends BaseDatabaseModel
                 'diagnostic_key'  => 'COM_CSQUIRKYDBFIXES_FINDER_TOKENS_AGG_MISSING',
                 'sql_code'        => "CREATE TABLE IF NOT EXISTS `#__finder_tokens_aggregate` (\n"
                     . "  `term_id` int unsigned NOT NULL,\n"
-                    . "  `term` varchar(75) NOT NULL,\n"
-                    . "  `stem` varchar(75) NOT NULL DEFAULT '',\n"
+                    . "  `term` varchar(75) CHARACTER SET utf8mb4\n"
+                    . "    COLLATE {same as finder_terms.term} NOT NULL,\n"
+                    . "  `stem` varchar(75) CHARACTER SET utf8mb4\n"
+                    . "    COLLATE {same as finder_terms.term} NOT NULL DEFAULT '',\n"
                     . "  `common` tinyint unsigned NOT NULL DEFAULT 0,\n"
                     . "  `phrase` tinyint unsigned NOT NULL DEFAULT 0,\n"
                     . "  `term_weight` float unsigned NOT NULL DEFAULT 0,\n"
@@ -136,10 +141,10 @@ class FixesModel extends BaseDatabaseModel
                     . "  `context_weight` float unsigned NOT NULL DEFAULT 0,\n"
                     . "  `total_weight` float unsigned NOT NULL DEFAULT 0,\n"
                     . "  `language` char(7) NOT NULL DEFAULT '',\n"
-                    . "  KEY `idx_term` (`term`),\n"
-                    . "  KEY `idx_stem` (`stem`)\n"
+                    . "  KEY `token` (`term`),\n"
+                    . "  KEY `keyword_id` (`term_id`)\n"
                     . ") ENGINE=MEMORY DEFAULT CHARSET=utf8mb4\n"
-                    . "  DEFAULT COLLATE={auto-detected from database};",
+                    . "  DEFAULT COLLATE={same as finder_terms};",
             ],
         ];
     }
@@ -618,43 +623,47 @@ class FixesModel extends BaseDatabaseModel
     }
 
     /**
-     * Get the collation used by the existing finder tables
+     * Get the collations used by the existing `#__finder_terms` table
      *
-     * Detects the collation from the `term` column in `#__finder_terms`,
-     * since that is what the MEMORY tables get JOINed with. Using the
-     * database-level collation (@@collation_database) is unreliable because
-     * shared hosting often defaults to latin1_swedish_ci even when Joomla
-     * tables use utf8mb4_unicode_ci.
+     * The MEMORY tables get JOINed with `#__finder_terms` on `term` and
+     * `language`, so they have to use the same collations. On a normal site
+     * these are Joomla's own: utf8mb4_bin for `term` and `stem`, and
+     * utf8mb4_unicode_ci for the table. Using the database-level collation
+     * (@@collation_database) is unreliable because shared hosting often
+     * defaults to latin1_swedish_ci even when Joomla tables use utf8mb4.
      *
-     * @return  string  The collation (e.g., 'utf8mb4_unicode_ci')
+     * @return  array  Collations with 'term' and 'table' keys
      *
      * @since   1.0.0
      */
-    protected function getFinderCollation(): string
+    protected function getFinderCollations(): array
     {
         $db = $this->getDatabase();
         $prefix = $db->getPrefix();
 
+        // Joomla's own collations
+        $collations = ['term' => 'utf8mb4_bin', 'table' => 'utf8mb4_unicode_ci'];
+
         try {
-            // Get the collation from the term column in finder_terms,
-            // since that's what these MEMORY tables will be JOINed with
-            $sql = "SELECT COLLATION_NAME FROM information_schema.COLUMNS"
+            $sql = "SELECT COLUMN_NAME AS " . $db->quoteName('name') . ", COLLATION_NAME AS " . $db->quoteName('collation')
+                . " FROM information_schema.COLUMNS"
                 . " WHERE TABLE_SCHEMA = DATABASE()"
                 . " AND TABLE_NAME = " . $db->quote($prefix . 'finder_terms')
-                . " AND COLUMN_NAME = 'term'";
+                . " AND COLUMN_NAME IN ('term', 'language')";
 
             $db->setQuery($sql);
-            $collation = $db->loadResult();
+            $found = $db->loadAssocList('name', 'collation');
 
-            if (!empty($collation)) {
-                return $collation;
+            foreach (['term' => 'term', 'table' => 'language'] as $key => $column) {
+                if (preg_match('/^utf8mb4_\w+$/D', (string) ($found[$column] ?? ''))) {
+                    $collations[$key] = $found[$column];
+                }
             }
         } catch (\Exception $e) {
-            // Fall through to default
+            // Keep the defaults
         }
 
-        // Joomla 4/5 standard collation
-        return 'utf8mb4_unicode_ci';
+        return $collations;
     }
 
     /**
@@ -851,12 +860,12 @@ class FixesModel extends BaseDatabaseModel
     {
         $db = $this->getDatabase();
         $prefix = $db->getPrefix();
-        $collation = $this->getFinderCollation();
+        $collations = $this->getFinderCollations();
 
         try {
             $sql = "CREATE TABLE IF NOT EXISTS `" . $prefix . "finder_tokens` (
-                `term` varchar(75) NOT NULL,
-                `stem` varchar(75) NOT NULL DEFAULT '',
+                `term` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL,
+                `stem` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL DEFAULT '',
                 `common` tinyint unsigned NOT NULL DEFAULT 0,
                 `phrase` tinyint unsigned NOT NULL DEFAULT 0,
                 `weight` float unsigned NOT NULL DEFAULT 1,
@@ -864,8 +873,9 @@ class FixesModel extends BaseDatabaseModel
                 `language` char(7) NOT NULL DEFAULT '',
                 KEY `idx_word` (`term`),
                 KEY `idx_stem` (`stem`),
-                KEY `idx_context` (`context`)
-            ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=" . $collation;
+                KEY `idx_context` (`context`),
+                KEY `idx_language` (`language`)
+            ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=" . $collations['table'];
 
             $db->setQuery($sql);
             $db->execute();
@@ -895,13 +905,13 @@ class FixesModel extends BaseDatabaseModel
     {
         $db = $this->getDatabase();
         $prefix = $db->getPrefix();
-        $collation = $this->getFinderCollation();
+        $collations = $this->getFinderCollations();
 
         try {
             $sql = "CREATE TABLE IF NOT EXISTS `" . $prefix . "finder_tokens_aggregate` (
                 `term_id` int unsigned NOT NULL,
-                `term` varchar(75) NOT NULL,
-                `stem` varchar(75) NOT NULL DEFAULT '',
+                `term` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL,
+                `stem` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL DEFAULT '',
                 `common` tinyint unsigned NOT NULL DEFAULT 0,
                 `phrase` tinyint unsigned NOT NULL DEFAULT 0,
                 `term_weight` float unsigned NOT NULL DEFAULT 0,
@@ -909,9 +919,9 @@ class FixesModel extends BaseDatabaseModel
                 `context_weight` float unsigned NOT NULL DEFAULT 0,
                 `total_weight` float unsigned NOT NULL DEFAULT 0,
                 `language` char(7) NOT NULL DEFAULT '',
-                KEY `idx_term` (`term`),
-                KEY `idx_stem` (`stem`)
-            ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=" . $collation;
+                KEY `token` (`term`),
+                KEY `keyword_id` (`term_id`)
+            ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=" . $collations['table'];
 
             $db->setQuery($sql);
             $db->execute();
