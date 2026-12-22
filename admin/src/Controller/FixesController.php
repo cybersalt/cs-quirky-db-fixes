@@ -47,7 +47,7 @@ class FixesController extends BaseController
             return;
         }
 
-        $fixId = $app->input->getString('fix_id', '');
+        $fixId = $this->input->getCmd('fix_id', '');
 
         if (empty($fixId)) {
             $app->enqueueMessage(Text::_('COM_CSQUIRKYDBFIXES_ERROR_NO_FIX_SELECTED'), 'error');
@@ -61,20 +61,17 @@ class FixesController extends BaseController
         try {
             $result = $model->runFix($fixId);
 
+            // Messages are printed as HTML and can hold database errors
+            $message = htmlspecialchars($result['message'], ENT_QUOTES, 'UTF-8');
+
             if ($result['success']) {
-                $app->enqueueMessage(
-                    Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_SUCCESS', $result['affected_rows']),
-                    'success'
-                );
+                $app->enqueueMessage($message, $result['affected_rows'] > 0 ? 'success' : 'info');
             } else {
-                $app->enqueueMessage(
-                    Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_ERROR', $result['message']),
-                    'error'
-                );
+                $app->enqueueMessage(Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_ERROR', $message), 'error');
             }
         } catch (\Exception $e) {
             $app->enqueueMessage(
-                Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_ERROR', $e->getMessage()),
+                Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_ERROR', htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')),
                 'error'
             );
         }
@@ -104,7 +101,7 @@ class FixesController extends BaseController
             return;
         }
 
-        $fixId = $app->input->getString('fix_id', '');
+        $fixId = $this->input->getCmd('fix_id', '');
 
         if (empty($fixId)) {
             $app->enqueueMessage(Text::_('COM_CSQUIRKYDBFIXES_ERROR_NO_FIX_SELECTED'), 'error');
@@ -129,11 +126,11 @@ class FixesController extends BaseController
                 echo $backup['content'];
                 $app->close();
             } else {
-                $app->enqueueMessage($backup['message'], 'error');
+                $app->enqueueMessage(htmlspecialchars($backup['message'], ENT_QUOTES, 'UTF-8'), 'error');
                 $this->setRedirect(Route::_('index.php?option=com_csquirkydbfixes&view=fixes', false));
             }
         } catch (\Exception $e) {
-            $app->enqueueMessage($e->getMessage(), 'error');
+            $app->enqueueMessage(htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
             $this->setRedirect(Route::_('index.php?option=com_csquirkydbfixes&view=fixes', false));
         }
     }

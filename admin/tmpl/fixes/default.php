@@ -103,7 +103,9 @@ use Joomla\CMS\Router\Route;
                                         <span class="icon-warning" aria-hidden="true"></span>
                                         <?php
                                         $diagnosticKey = $fix['diagnostic_key'] ?? 'COM_CSQUIRKYDBFIXES_ISSUES_DETECTED';
-                                        if ($missingCount > 0) {
+                                        if (!empty($diagnostic['message'])) {
+                                            echo $this->escape($diagnostic['message']);
+                                        } elseif ($missingCount > 0) {
                                             echo Text::sprintf($diagnosticKey, $missingCount);
                                         } else {
                                             echo Text::_($diagnosticKey);

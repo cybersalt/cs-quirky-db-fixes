@@ -13,6 +13,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\InstallerAdapter;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\QueryInterface;
 
 /**
  * Component installer script
@@ -40,7 +41,7 @@ class Com_CsquirkydbfixesInstallerScript
     /**
      * Method to check requirements before install
      *
-     * @param   string            $type    Type of change (install, update, or discover_install)
+     * @param   string            $type    Type of change (install, update, discover_install or uninstall)
      * @param   InstallerAdapter  $parent  The adapter calling this method
      *
      * @return  boolean  True to continue, false to abort
@@ -49,6 +50,11 @@ class Com_CsquirkydbfixesInstallerScript
      */
     public function preflight($type, $parent): bool
     {
+        // Joomla also calls this on uninstall, which should always work
+        if ($type === 'uninstall') {
+            return true;
+        }
+
         // Check PHP version
         if (version_compare(PHP_VERSION, $this->minimumPhp, '<')) {
             Factory::getApplication()->enqueueMessage(
@@ -67,13 +73,24 @@ class Com_CsquirkydbfixesInstallerScript
             return false;
         }
 
+        // The fixes are written for MySQL and MariaDB
+        $serverType = Factory::getContainer()->get(DatabaseInterface::class)->getServerType();
+
+        if ($serverType !== 'mysql') {
+            Factory::getApplication()->enqueueMessage(
+                Text::sprintf('COM_CSQUIRKYDBFIXES_ERROR_DATABASE_TYPE', $serverType),
+                'error'
+            );
+            return false;
+        }
+
         return true;
     }
 
     /**
      * Runs after install/update
      *
-     * @param   string            $type    Type of change (install, update, or discover_install)
+     * @param   string            $type    Type of change (install, update, discover_install or uninstall)
      * @param   InstallerAdapter  $parent  The adapter calling this method
      *
      * @return  boolean  True on success
@@ -82,6 +99,11 @@ class Com_CsquirkydbfixesInstallerScript
      */
     public function postflight($type, $parent): bool
     {
+        // Joomla also calls this on uninstall, when there is nothing left to set up or open
+        if ($type === 'uninstall') {
+            return true;
+        }
+
         // Clear autoload cache
         $this->clearAutoloadCache();
 
@@ -139,7 +161,7 @@ class Com_CsquirkydbfixesInstallerScript
             $db = Factory::getContainer()->get(DatabaseInterface::class);
 
             // Get the component's asset
-            $query = $db->getQuery(true)
+            $query = $this->newQuery($db)
                 ->select($db->quoteName(['id', 'rules']))
                 ->from($db->quoteName('#__assets'))
                 ->where($db->quoteName('name') . ' = ' . $db->quote('com_csquirkydbfixes'));
@@ -152,7 +174,7 @@ class Com_CsquirkydbfixesInstallerScript
             }
 
             // Get the root user group (Public)
-            $query = $db->getQuery(true)
+            $query = $this->newQuery($db)
                 ->select($db->quoteName('id'))
                 ->from($db->quoteName('#__usergroups'))
                 ->where($db->quoteName('parent_id') . ' = 0');
@@ -169,7 +191,7 @@ class Com_CsquirkydbfixesInstallerScript
                 'core.manage' => [$rootGroupId => 0],
             ]);
 
-            $query = $db->getQuery(true)
+            $query = $this->newQuery($db)
                 ->update($db->quoteName('#__assets'))
                 ->set($db->quoteName('rules') . ' = ' . $db->quote($rules))
                 ->where($db->quoteName('id') . ' = ' . (int) $asset->id);
@@ -177,8 +199,24 @@ class Com_CsquirkydbfixesInstallerScript
             $db->setQuery($query);
             $db->execute();
         } catch (\Exception $e) {
-            // Silently fail - permissions can be set manually
+            // Silently fail - the dispatcher still only lets Super Users in
         }
+    }
+
+    /**
+     * Get a new query object
+     *
+     * Joomla 4.2 only has getQuery(true), which is deprecated in newer versions.
+     *
+     * @param   DatabaseInterface  $db  The database driver
+     *
+     * @return  QueryInterface
+     *
+     * @since   1.2.3
+     */
+    protected function newQuery(DatabaseInterface $db): QueryInterface
+    {
+        return method_exists($db, 'createQuery') ? $db->createQuery() : $db->getQuery(true);
     }
 
     /**

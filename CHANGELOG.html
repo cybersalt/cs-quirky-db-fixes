@@ -2,6 +2,34 @@
     <h1>Changelog - CS Quirky DB Fixes</h1>
 
     <div class="version">
+        <h2>🚀 Version 1.2.3 <span class="version-badge">December 2026</span></h2>
+
+        <h3>🐛 Bug Fixes</h3>
+        <ul>
+            <li><strong>The page opens when a workflow table is missing</strong>: The component's page showed an error when one of the workflow tables was missing, so the fix for it couldn't be reached. Each check now runs on its own, and one that can't run says so instead of stopping the page.</li>
+            <li><strong>Restore Missing Workflow System creates all four tables</strong>: It now also creates the <code>workflows</code> table, and the tables match Joomla's own, including the column Joomla 6 added.</li>
+            <li><strong>Custom workflows are left alone</strong>: A site with its own default workflow, or with fewer transitions than Joomla's own, no longer shows "Action Needed", and the fix doesn't add anything to it. If a site has workflows but no usable default, the fix explains what to set and changes nothing.</li>
+            <li><strong>Workflow associations follow the category</strong>: Articles get the default stage of the workflow set for their category, instead of always the first stage. Articles whose workflow stage no longer exists are now found and repaired too, and items of other extensions with the same number no longer hide an article from the check.</li>
+            <li><strong>Smart Search menu items</strong>: The missing items are added with Joomla's own menu class, so other menu items and their paths stay as they are, and a problem is reported instead of passed over.</li>
+            <li><strong>Table backups</strong>: A backup that can't be completed now gives an error instead of an incomplete file. The files also restore correctly with other character set and SQL mode settings.</li>
+            <li><strong>Uninstall message</strong>: Uninstalling no longer shows the "successfully installed" message.</li>
+        </ul>
+
+        <h3>🔧 Improvements</h3>
+        <ul>
+            <li><strong>Clearer results</strong>: After running a fix, the page shows what was done, or that there was nothing to fix.</li>
+            <li><strong>The SQL shown is the SQL that runs</strong>: The SQL on the page now comes from the same code as the fix.</li>
+            <li><strong>MySQL and MariaDB only</strong>: The fixes are written for MySQL and MariaDB, so the component no longer installs on a site with another database.</li>
+            <li><strong>Joomla 6</strong>: The component no longer uses calls that Joomla 6 marks as deprecated.</li>
+        </ul>
+
+        <h3>🌐 Languages</h3>
+        <ul>
+            <li><strong>Translations</strong>: New and changed texts are translated in all 15 languages. The older German and Polish texts now use the correct spelling, with umlauts and Polish letters. The Smart Search table fixes now explain more accurately why a table can be missing.</li>
+        </ul>
+    </div>
+
+    <div class="version">
         <h2>🚀 Version 1.2.2 <span class="version-badge">November 2026</span></h2>
 
         <h3>🐛 Bug Fixes</h3>

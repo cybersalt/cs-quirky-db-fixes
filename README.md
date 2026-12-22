@@ -18,18 +18,18 @@ The same installation ZIP installs on Joomla 4.2+, Joomla 5, and Joomla 6. Insta
 ### 1. Fix Missing Default Workflow
 **Problem**: After migrating from Joomla 3 to Joomla 4, NO articles appear in the Article Manager.
 
-**Cause**: The default workflow record is missing from the `#__workflows` table.
+**Cause**: One or more of the four workflow tables, or Joomla's default workflow records, are missing.
 
-**Solution**: Inserts the required default workflow record along with its stage and transition records.
+**Solution**: Creates the missing tables and inserts Joomla's default workflow, stage and transitions. Workflows the site already has are left alone.
 
 *Fix by: [Brian Teeman](https://brian.teeman.net/)*
 
 ### 2. Fix Missing Workflow Associations
 **Problem**: After migrating from Joomla 3 to Joomla 4, SOME or ALL articles don't appear in the Article Manager.
 
-**Cause**: Articles lack entries in the `#__workflow_associations` table.
+**Cause**: Articles lack entries in the `#__workflow_associations` table, or their entry points to a workflow stage that no longer exists.
 
-**Solution**: Creates the missing workflow association records for all articles that need them.
+**Solution**: Gives those articles the default stage of the workflow set for their category.
 
 *Fix by: [Brian Teeman](https://brian.teeman.net/)*
 
@@ -67,6 +67,7 @@ On install, and on update for sites that never set permissions for the component
 
 - Joomla 4.2+, 5.0+, or 6.0+
 - PHP 8.1+
+- MySQL or MariaDB
 
 > **Why Joomla 4.2 as the floor?** The component calls `BaseDatabaseModel::getDatabase()`, which was added in Joomla 4.2. On 4.0/4.1 you would hit a fatal error when running a fix.
 

@@ -15,6 +15,8 @@ namespace Cybersalt\Component\CsQuirkyDbFixes\Administrator\Model;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
+use Joomla\CMS\Workflow\Workflow;
+use Joomla\Database\QueryInterface;
 
 /**
  * Fixes Model
@@ -23,6 +25,48 @@ use Joomla\CMS\MVC\Model\BaseDatabaseModel;
  */
 class FixesModel extends BaseDatabaseModel
 {
+    /**
+     * The extension name Joomla stores for article workflows
+     *
+     * @var    string
+     * @since  1.2.3
+     */
+    protected const ARTICLE_WORKFLOW = 'com_content.article';
+
+    /**
+     * The title of Joomla's own default workflow
+     *
+     * @var    string
+     * @since  1.2.3
+     */
+    protected const BASIC_WORKFLOW = 'COM_WORKFLOW_BASIC_WORKFLOW';
+
+    /**
+     * The workflow tables and the language key to show when one was created
+     *
+     * @var    array
+     * @since  1.2.3
+     */
+    protected const WORKFLOW_TABLES = [
+        'workflows'             => 'COM_CSQUIRKYDBFIXES_DETAIL_CREATED_WORKFLOWS_TABLE',
+        'workflow_stages'       => 'COM_CSQUIRKYDBFIXES_DETAIL_CREATED_STAGES_TABLE',
+        'workflow_transitions'  => 'COM_CSQUIRKYDBFIXES_DETAIL_CREATED_TRANSITIONS_TABLE',
+        'workflow_associations' => 'COM_CSQUIRKYDBFIXES_DETAIL_CREATED_ASSOCIATIONS_TABLE',
+    ];
+
+    /**
+     * The Smart Search submenu items, with Joomla's own titles, links and icons
+     *
+     * @var    array
+     * @since  1.2.3
+     */
+    protected const SMART_SEARCH_MENU = [
+        'index'    => ['title' => 'com_finder_index', 'alias' => 'smart-search-index', 'img' => 'class:finder'],
+        'maps'     => ['title' => 'com_finder_maps', 'alias' => 'smart-search-maps', 'img' => 'class:finder-maps'],
+        'filters'  => ['title' => 'com_finder_filters', 'alias' => 'smart-search-filters', 'img' => 'class:finder-filters'],
+        'searches' => ['title' => 'com_finder_searches', 'alias' => 'smart-search-searches', 'img' => 'class:finder-searches'],
+    ];
+
     /**
      * Get all available fixes
      *
@@ -42,15 +86,7 @@ class FixesModel extends BaseDatabaseModel
                 'author_url'      => 'https://forum.joomla.org/viewtopic.php?t=991923',
                 'reference'       => 'https://www.cybersalt.com/joomla-training-cohort/no-articles-appearing-in-the-article-manager-after-migrating-to-joomla-4',
                 'diagnostic_key'  => 'COM_CSQUIRKYDBFIXES_WORKFLOW_SYSTEM_MISSING',
-                'sql_code'        => "-- This fix checks and restores all 4 workflow tables:\n\n"
-                    . "-- 1. CREATE TABLE IF NOT EXISTS #__workflow_stages ...;\n"
-                    . "-- 2. CREATE TABLE IF NOT EXISTS #__workflow_transitions ...;\n"
-                    . "-- 3. CREATE TABLE IF NOT EXISTS #__workflow_associations ...;\n"
-                    . "-- 4. INSERT IGNORE INTO #__workflows (default workflow record);\n"
-                    . "-- 5. INSERT IGNORE INTO #__workflow_stages (default stage);\n"
-                    . "-- 6. INSERT IGNORE INTO #__workflow_transitions\n"
-                    . "--    (7 default transitions: Unpublish, Publish, Trash,\n"
-                    . "--     Archive, Feature, Unfeature, Publish & Feature);",
+                'sql_code'        => $this->getWorkflowSql(),
             ],
             'workflow_associations' => [
                 'id'              => 'workflow_associations',
@@ -61,15 +97,7 @@ class FixesModel extends BaseDatabaseModel
                 'author_url'      => 'https://forum.joomla.org/viewtopic.php?t=991923',
                 'reference'       => 'https://www.cybersalt.com/joomla-training-cohort/some-or-all-articles-not-appearing-in-the-article-manager-after-migrating-to-joomla-4',
                 'diagnostic_key'  => 'COM_CSQUIRKYDBFIXES_ARTICLES_MISSING_ASSOCIATIONS',
-                'sql_code'        => "INSERT INTO #__workflow_associations \n"
-                    . "  (item_id, stage_id, extension) \n"
-                    . "SELECT c.id as item_id, '1', 'com_content.article' \n"
-                    . "FROM #__content AS c \n"
-                    . "WHERE NOT EXISTS (\n"
-                    . "  SELECT wa.item_id \n"
-                    . "  FROM #__workflow_associations AS wa \n"
-                    . "  WHERE wa.item_id = c.id\n"
-                    . ");",
+                'sql_code'        => $this->getAssociationsSql(),
             ],
             'smart_search_menu' => [
                 'id'              => 'smart_search_menu',
@@ -80,18 +108,7 @@ class FixesModel extends BaseDatabaseModel
                 'author_url'      => 'https://cybersalt.com/',
                 'reference'       => '',
                 'diagnostic_key'  => 'COM_CSQUIRKYDBFIXES_SMART_SEARCH_MENU_MISSING',
-                'sql_code'        => "-- This fix dynamically:\n"
-                    . "-- 1. Finds the Smart Search parent menu ID\n"
-                    . "-- 2. Gets the com_finder component ID\n"
-                    . "-- 3. Calculates next available menu IDs\n"
-                    . "-- 4. Inserts missing submenu items:\n"
-                    . "--    - Index, Maps, Filters, Searches\n"
-                    . "-- 5. Rebuilds the menu tree structure\n\n"
-                    . "INSERT INTO #__menu (...) VALUES\n"
-                    . "  (nextId, 'main', 'com_finder_index', ...),\n"
-                    . "  (nextId+1, 'main', 'com_finder_maps', ...),\n"
-                    . "  (nextId+2, 'main', 'com_finder_filters', ...),\n"
-                    . "  (nextId+3, 'main', 'com_finder_searches', ...);",
+                'sql_code'        => $this->getSmartSearchMenuSql(),
             ],
             'finder_tokens' => [
                 'id'              => 'finder_tokens',
@@ -102,22 +119,7 @@ class FixesModel extends BaseDatabaseModel
                 'author_url'      => 'https://cybersalt.com/',
                 'reference'       => '',
                 'diagnostic_key'  => 'COM_CSQUIRKYDBFIXES_FINDER_TOKENS_MISSING',
-                'sql_code'        => "CREATE TABLE IF NOT EXISTS `#__finder_tokens` (\n"
-                    . "  `term` varchar(75) CHARACTER SET utf8mb4\n"
-                    . "    COLLATE {same as finder_terms.term} NOT NULL,\n"
-                    . "  `stem` varchar(75) CHARACTER SET utf8mb4\n"
-                    . "    COLLATE {same as finder_terms.term} NOT NULL DEFAULT '',\n"
-                    . "  `common` tinyint unsigned NOT NULL DEFAULT 0,\n"
-                    . "  `phrase` tinyint unsigned NOT NULL DEFAULT 0,\n"
-                    . "  `weight` float unsigned NOT NULL DEFAULT 1,\n"
-                    . "  `context` tinyint unsigned NOT NULL DEFAULT 2,\n"
-                    . "  `language` char(7) NOT NULL DEFAULT '',\n"
-                    . "  KEY `idx_word` (`term`),\n"
-                    . "  KEY `idx_stem` (`stem`),\n"
-                    . "  KEY `idx_context` (`context`),\n"
-                    . "  KEY `idx_language` (`language`)\n"
-                    . ") ENGINE=MEMORY DEFAULT CHARSET=utf8mb4\n"
-                    . "  DEFAULT COLLATE={same as finder_terms};",
+                'sql_code'        => $this->getFinderTableSql('finder_tokens') . ';',
             ],
             'finder_tokens_aggregate' => [
                 'id'              => 'finder_tokens_aggregate',
@@ -128,23 +130,7 @@ class FixesModel extends BaseDatabaseModel
                 'author_url'      => 'https://cybersalt.com/',
                 'reference'       => '',
                 'diagnostic_key'  => 'COM_CSQUIRKYDBFIXES_FINDER_TOKENS_AGG_MISSING',
-                'sql_code'        => "CREATE TABLE IF NOT EXISTS `#__finder_tokens_aggregate` (\n"
-                    . "  `term_id` int unsigned NOT NULL,\n"
-                    . "  `term` varchar(75) CHARACTER SET utf8mb4\n"
-                    . "    COLLATE {same as finder_terms.term} NOT NULL,\n"
-                    . "  `stem` varchar(75) CHARACTER SET utf8mb4\n"
-                    . "    COLLATE {same as finder_terms.term} NOT NULL DEFAULT '',\n"
-                    . "  `common` tinyint unsigned NOT NULL DEFAULT 0,\n"
-                    . "  `phrase` tinyint unsigned NOT NULL DEFAULT 0,\n"
-                    . "  `term_weight` float unsigned NOT NULL DEFAULT 0,\n"
-                    . "  `context` tinyint unsigned NOT NULL DEFAULT 2,\n"
-                    . "  `context_weight` float unsigned NOT NULL DEFAULT 0,\n"
-                    . "  `total_weight` float unsigned NOT NULL DEFAULT 0,\n"
-                    . "  `language` char(7) NOT NULL DEFAULT '',\n"
-                    . "  KEY `token` (`term`),\n"
-                    . "  KEY `keyword_id` (`term_id`)\n"
-                    . ") ENGINE=MEMORY DEFAULT CHARSET=utf8mb4\n"
-                    . "  DEFAULT COLLATE={same as finder_terms};",
+                'sql_code'        => $this->getFinderTableSql('finder_tokens_aggregate') . ';',
             ],
         ];
     }
@@ -185,12 +171,344 @@ class FixesModel extends BaseDatabaseModel
     }
 
     /**
-     * Restore the complete workflow system for com_content.article
+     * Get a new query object
      *
-     * After migrating from Joomla 3 to Joomla 4/5, the workflow infrastructure
-     * may be partially or completely missing. This fix creates any missing tables
-     * (workflow_stages, workflow_transitions, workflow_associations) and inserts
-     * the default records needed for the workflow system to function.
+     * Joomla 4.2 only has getQuery(true), which is deprecated in newer versions.
+     *
+     * @return  QueryInterface
+     *
+     * @since   1.2.3
+     */
+    protected function newQuery(): QueryInterface
+    {
+        $db = $this->getDatabase();
+
+        return method_exists($db, 'createQuery') ? $db->createQuery() : $db->getQuery(true);
+    }
+
+    /**
+     * Get the SQL that creates one of the workflow tables, as Joomla defines it
+     *
+     * @param   string  $table  The table name without prefix
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getWorkflowTableSql(string $table): string
+    {
+        // Joomla 6 added a column for the position of a stage in the workflow graph
+        $position = version_compare(JVERSION, '6.0.0-dev', '>=') ? "  `position` text,\n" : '';
+
+        $columns = [
+            'workflows' => "  `id` int NOT NULL AUTO_INCREMENT,\n"
+                . "  `asset_id` int DEFAULT 0,\n"
+                . "  `published` tinyint NOT NULL DEFAULT 0,\n"
+                . "  `title` varchar(255) NOT NULL,\n"
+                . "  `description` text NOT NULL,\n"
+                . "  `extension` varchar(50) NOT NULL,\n"
+                . "  `default` tinyint NOT NULL DEFAULT 0,\n"
+                . "  `ordering` int NOT NULL DEFAULT 0,\n"
+                . "  `created` datetime NOT NULL,\n"
+                . "  `created_by` int NOT NULL DEFAULT 0,\n"
+                . "  `modified` datetime NOT NULL,\n"
+                . "  `modified_by` int NOT NULL DEFAULT 0,\n"
+                . "  `checked_out_time` datetime,\n"
+                . "  `checked_out` int unsigned,\n"
+                . "  PRIMARY KEY (`id`),\n"
+                . "  KEY `idx_asset_id` (`asset_id`),\n"
+                . "  KEY `idx_title` (`title`(191)),\n"
+                . "  KEY `idx_extension` (`extension`),\n"
+                . "  KEY `idx_default` (`default`),\n"
+                . "  KEY `idx_created` (`created`),\n"
+                . "  KEY `idx_created_by` (`created_by`),\n"
+                . "  KEY `idx_modified` (`modified`),\n"
+                . "  KEY `idx_modified_by` (`modified_by`),\n"
+                . "  KEY `idx_checked_out` (`checked_out`)\n",
+            'workflow_stages' => "  `id` int NOT NULL AUTO_INCREMENT,\n"
+                . "  `asset_id` int DEFAULT 0,\n"
+                . "  `ordering` int NOT NULL DEFAULT 0,\n"
+                . "  `workflow_id` int NOT NULL,\n"
+                . "  `published` tinyint NOT NULL DEFAULT 0,\n"
+                . "  `title` varchar(255) NOT NULL,\n"
+                . "  `description` text NOT NULL,\n"
+                . "  `default` tinyint NOT NULL DEFAULT 0,\n"
+                . $position
+                . "  `checked_out_time` datetime,\n"
+                . "  `checked_out` int unsigned,\n"
+                . "  PRIMARY KEY (`id`),\n"
+                . "  KEY `idx_workflow_id` (`workflow_id`),\n"
+                . "  KEY `idx_checked_out` (`checked_out`),\n"
+                . "  KEY `idx_title` (`title`(191)),\n"
+                . "  KEY `idx_asset_id` (`asset_id`),\n"
+                . "  KEY `idx_default` (`default`)\n",
+            'workflow_transitions' => "  `id` int NOT NULL AUTO_INCREMENT,\n"
+                . "  `asset_id` int DEFAULT 0,\n"
+                . "  `ordering` int NOT NULL DEFAULT 0,\n"
+                . "  `workflow_id` int NOT NULL,\n"
+                . "  `published` tinyint NOT NULL DEFAULT 0,\n"
+                . "  `title` varchar(255) NOT NULL,\n"
+                . "  `description` text NOT NULL,\n"
+                . "  `from_stage_id` int NOT NULL,\n"
+                . "  `to_stage_id` int NOT NULL,\n"
+                . "  `options` text NOT NULL,\n"
+                . "  `checked_out_time` datetime,\n"
+                . "  `checked_out` int unsigned,\n"
+                . "  PRIMARY KEY (`id`),\n"
+                . "  KEY `idx_title` (`title`(191)),\n"
+                . "  KEY `idx_asset_id` (`asset_id`),\n"
+                . "  KEY `idx_checked_out` (`checked_out`),\n"
+                . "  KEY `idx_from_stage_id` (`from_stage_id`),\n"
+                . "  KEY `idx_to_stage_id` (`to_stage_id`),\n"
+                . "  KEY `idx_workflow_id` (`workflow_id`)\n",
+            'workflow_associations' => "  `item_id` int NOT NULL DEFAULT 0 COMMENT 'Extension table id value',\n"
+                . "  `stage_id` int NOT NULL COMMENT 'Foreign Key to #__workflow_stages.id',\n"
+                . "  `extension` varchar(50) NOT NULL,\n"
+                . "  PRIMARY KEY (`item_id`, `extension`),\n"
+                . "  KEY `idx_item_stage_extension` (`item_id`, `stage_id`, `extension`),\n"
+                . "  KEY `idx_item_id` (`item_id`),\n"
+                . "  KEY `idx_stage_id` (`stage_id`),\n"
+                . "  KEY `idx_extension` (`extension`)\n",
+        ];
+
+        return "CREATE TABLE IF NOT EXISTS `#__" . $table . "` (\n" . $columns[$table]
+            . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci";
+    }
+
+    /**
+     * Get the SQL that inserts Joomla's own default workflow
+     *
+     * @param   bool  $useDefaultId  True for Joomla's own id, false for the next free one
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getInsertWorkflowSql(bool $useDefaultId): string
+    {
+        return "INSERT INTO `#__workflows`\n"
+            . "  (`id`, `asset_id`, `published`, `title`, `description`, `extension`, `default`,\n"
+            . "   `ordering`, `created`, `created_by`, `modified`, `modified_by`)\n"
+            . "VALUES\n"
+            . "  (" . ($useDefaultId ? '1' : 'NULL') . ", 0, 1, '" . self::BASIC_WORKFLOW . "', '', '" . self::ARTICLE_WORKFLOW . "', 1,\n"
+            . "   1, CURRENT_TIMESTAMP(), 0, CURRENT_TIMESTAMP(), 0)";
+    }
+
+    /**
+     * Get the SQL that inserts Joomla's own default stage
+     *
+     * @param   bool  $useDefaultId  True for Joomla's own id, false for the next free one
+     * @param   int   $workflowId    The workflow the stage belongs to
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getInsertStageSql(bool $useDefaultId, int $workflowId): string
+    {
+        return "INSERT INTO `#__workflow_stages`\n"
+            . "  (`id`, `asset_id`, `ordering`, `workflow_id`, `published`, `title`, `description`, `default`)\n"
+            . "VALUES\n"
+            . "  (" . ($useDefaultId ? '1' : 'NULL') . ", 0, 1, " . $workflowId . ", 1, 'COM_WORKFLOW_BASIC_STAGE', '', 1)";
+    }
+
+    /**
+     * Get the SQL that inserts Joomla's own 7 default transitions
+     *
+     * @param   bool  $useDefaultIds  True for Joomla's own ids, false for the next free ones
+     * @param   int   $workflowId     The workflow the transitions belong to
+     * @param   int   $stageId        The default stage of that workflow
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getInsertTransitionsSql(bool $useDefaultIds, int $workflowId, int $stageId): string
+    {
+        $transitions = [
+            1 => ['UNPUBLISH', '{"publishing":"0"}'],
+            2 => ['PUBLISH', '{"publishing":"1"}'],
+            3 => ['TRASH', '{"publishing":"-2"}'],
+            4 => ['ARCHIVE', '{"publishing":"2"}'],
+            5 => ['FEATURE', '{"featuring":"1"}'],
+            6 => ['UNFEATURE', '{"featuring":"0"}'],
+            7 => ['PUBLISH_AND_FEATURE', '{"publishing":"1","featuring":"1"}'],
+        ];
+
+        $rows = [];
+
+        foreach ($transitions as $number => [$title, $options]) {
+            $rows[] = "  (" . ($useDefaultIds ? $number : 'NULL') . ", 0, 1, " . $number . ", " . $workflowId
+                . ", '" . $title . "', '', -1, " . $stageId . ", '" . $options . "')";
+        }
+
+        return "INSERT INTO `#__workflow_transitions`\n"
+            . "  (`id`, `asset_id`, `published`, `ordering`, `workflow_id`, `title`, `description`,\n"
+            . "   `from_stage_id`, `to_stage_id`, `options`)\n"
+            . "VALUES\n"
+            . implode(",\n", $rows);
+    }
+
+    /**
+     * Get the SQL shown for the workflow fix
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getWorkflowSql(): string
+    {
+        $sql = "-- 1. Create the workflow tables that are missing:\n\n";
+
+        foreach (array_keys(self::WORKFLOW_TABLES) as $table) {
+            $sql .= $this->getWorkflowTableSql($table) . ";\n\n";
+        }
+
+        return $sql
+            . "-- 2. Only if the site has no article workflow at all\n"
+            . "--    (here and below, the next free id is used if Joomla's own is taken):\n\n"
+            . $this->getInsertWorkflowSql(true) . ";\n\n"
+            . "-- 3. Only if the default workflow has no stages:\n\n"
+            . $this->getInsertStageSql(true, 1) . ";\n\n"
+            . "-- 4. Only if the default workflow is Joomla's own Basic Workflow\n"
+            . "--    and it has no transitions:\n\n"
+            . $this->getInsertTransitionsSql(true, 1, 1) . ";";
+    }
+
+    /**
+     * Get the SQL statements that give articles a workflow stage
+     *
+     * @param   string  $stageId      The stage id
+     * @param   string  $categoryIds  Comma separated ids of the categories that use this stage
+     *
+     * @return  string[]
+     *
+     * @since   1.2.3
+     */
+    protected function getAssociationStatements(string $stageId, string $categoryIds): array
+    {
+        return [
+            "UPDATE `#__workflow_associations` AS wa\n"
+                . "INNER JOIN `#__content` AS c ON c.`id` = wa.`item_id`\n"
+                . "LEFT JOIN `#__workflow_stages` AS ws ON ws.`id` = wa.`stage_id`\n"
+                . "LEFT JOIN `#__workflows` AS w ON w.`id` = ws.`workflow_id`\n"
+                . "SET wa.`stage_id` = " . $stageId . "\n"
+                . "WHERE wa.`extension` = '" . self::ARTICLE_WORKFLOW . "'\n"
+                . "  AND w.`id` IS NULL\n"
+                . "  AND c.`catid` IN (" . $categoryIds . ")",
+            "INSERT INTO `#__workflow_associations` (`item_id`, `stage_id`, `extension`)\n"
+                . "SELECT c.`id`, " . $stageId . ", '" . self::ARTICLE_WORKFLOW . "'\n"
+                . "FROM `#__content` AS c\n"
+                . "WHERE c.`catid` IN (" . $categoryIds . ")\n"
+                . "  AND NOT EXISTS (\n"
+                . "    SELECT wa.`item_id`\n"
+                . "    FROM `#__workflow_associations` AS wa\n"
+                . "    WHERE wa.`item_id` = c.`id`\n"
+                . "      AND wa.`extension` = '" . self::ARTICLE_WORKFLOW . "'\n"
+                . "  )",
+        ];
+    }
+
+    /**
+     * Get the SQL shown for the workflow associations fix
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getAssociationsSql(): string
+    {
+        [$update, $insert] = $this->getAssociationStatements('{stage id}', '{category ids}');
+
+        return "-- Joomla looks up the default stage of the workflow set for each category.\n"
+            . "-- Both statements run once per stage, for the categories that use it.\n\n"
+            . "-- 1. Articles whose workflow stage no longer exists:\n\n"
+            . $update . ";\n\n"
+            . "-- 2. Articles without a workflow association:\n\n"
+            . $insert . ";";
+    }
+
+    /**
+     * Get the SQL shown for the Smart Search menu fix
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getSmartSearchMenuSql(): string
+    {
+        $sql = "-- Runs through Joomla's own menu table class, once per missing item.\n"
+            . "-- The class fills in {lft}, {rgt} and the path of the new item, and leaves\n"
+            . "-- the path of every other menu item alone.\n\n"
+            . "-- Make room at the end of Components > Smart Search:\n\n"
+            . "UPDATE `#__menu` SET `lft` = `lft` + 2 WHERE `lft` > {parent rgt};\n"
+            . "UPDATE `#__menu` SET `rgt` = `rgt` + 2 WHERE `rgt` >= {parent rgt};\n\n"
+            . "-- Add the item (columns that stay empty are left out here):";
+
+        foreach (self::SMART_SEARCH_MENU as $view => $item) {
+            $sql .= "\n\nINSERT INTO `#__menu`\n"
+                . "  (`menutype`, `title`, `alias`, `link`, `type`, `published`, `parent_id`, `level`,\n"
+                . "   `component_id`, `access`, `img`, `params`, `language`, `client_id`, `lft`, `rgt`)\n"
+                . "VALUES\n"
+                . "  ('main', '" . $item['title'] . "', '" . $item['alias'] . "', 'index.php?option=com_finder&view=" . $view . "',\n"
+                . "   'component', 1, {parent id}, {parent level} + 1,\n"
+                . "   {com_finder id}, 0, '" . $item['img'] . "', '{}', '*', 1, {lft}, {rgt});";
+        }
+
+        return $sql;
+    }
+
+    /**
+     * Get the SQL that creates one of the Smart Search MEMORY tables, as Joomla defines it
+     *
+     * @param   string  $table  The table name without prefix
+     *
+     * @return  string
+     *
+     * @since   1.2.3
+     */
+    protected function getFinderTableSql(string $table): string
+    {
+        $collations = $this->getFinderCollations();
+        $term       = "varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL";
+
+        $columns = [
+            'finder_tokens' => "  `term` " . $term . ",\n"
+                . "  `stem` " . $term . " DEFAULT '',\n"
+                . "  `common` tinyint unsigned NOT NULL DEFAULT 0,\n"
+                . "  `phrase` tinyint unsigned NOT NULL DEFAULT 0,\n"
+                . "  `weight` float unsigned NOT NULL DEFAULT 1,\n"
+                . "  `context` tinyint unsigned NOT NULL DEFAULT 2,\n"
+                . "  `language` char(7) NOT NULL DEFAULT '',\n"
+                . "  KEY `idx_word` (`term`),\n"
+                . "  KEY `idx_stem` (`stem`),\n"
+                . "  KEY `idx_context` (`context`),\n"
+                . "  KEY `idx_language` (`language`)\n",
+            'finder_tokens_aggregate' => "  `term_id` int unsigned NOT NULL,\n"
+                . "  `term` " . $term . ",\n"
+                . "  `stem` " . $term . " DEFAULT '',\n"
+                . "  `common` tinyint unsigned NOT NULL DEFAULT 0,\n"
+                . "  `phrase` tinyint unsigned NOT NULL DEFAULT 0,\n"
+                . "  `term_weight` float unsigned NOT NULL DEFAULT 0,\n"
+                . "  `context` tinyint unsigned NOT NULL DEFAULT 2,\n"
+                . "  `context_weight` float unsigned NOT NULL DEFAULT 0,\n"
+                . "  `total_weight` float unsigned NOT NULL DEFAULT 0,\n"
+                . "  `language` char(7) NOT NULL DEFAULT '',\n"
+                . "  KEY `token` (`term`),\n"
+                . "  KEY `keyword_id` (`term_id`)\n",
+        ];
+
+        return "CREATE TABLE IF NOT EXISTS `#__" . $table . "` (\n" . $columns[$table]
+            . ") ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=" . $collations['table'];
+    }
+
+    /**
+     * Restore the workflow system for articles
+     *
+     * After migrating from Joomla 3 to Joomla 4/5, the workflow tables or their
+     * default records may be missing. This creates the missing tables, and inserts
+     * Joomla's own default workflow, stage and transitions only where the site has
+     * nothing in their place. Existing workflows are never changed.
      *
      * @return  array  Result array
      *
@@ -198,195 +516,94 @@ class FixesModel extends BaseDatabaseModel
      */
     protected function fixMissingWorkflow(): array
     {
-        $db = $this->getDatabase();
-        $prefix = $db->getPrefix();
-        $totalActions = 0;
+        $db      = $this->getDatabase();
+        $actions = 0;
         $details = [];
+        $created = [];
 
         try {
-            // Step 1: Create workflow_stages table if missing
-            if ($this->isTableMissing('workflow_stages')) {
-                $sql = "CREATE TABLE IF NOT EXISTS `" . $prefix . "workflow_stages` (
-                    `id` int NOT NULL AUTO_INCREMENT,
-                    `asset_id` int DEFAULT 0,
-                    `ordering` int NOT NULL DEFAULT 0,
-                    `workflow_id` int NOT NULL,
-                    `published` tinyint NOT NULL DEFAULT 0,
-                    `title` varchar(255) NOT NULL,
-                    `description` text NOT NULL,
-                    `default` tinyint NOT NULL DEFAULT 0,
-                    `checked_out_time` datetime DEFAULT NULL,
-                    `checked_out` int unsigned DEFAULT NULL,
-                    PRIMARY KEY (`id`),
-                    KEY `idx_workflow_id` (`workflow_id`),
-                    KEY `idx_checked_out` (`checked_out`),
-                    KEY `idx_title` (`title`(191)),
-                    KEY `idx_asset_id` (`asset_id`),
-                    KEY `idx_default` (`default`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci";
-
-                $db->setQuery($sql);
-                $db->execute();
-                $totalActions++;
-                $details[] = Text::_('COM_CSQUIRKYDBFIXES_DETAIL_CREATED_STAGES_TABLE');
-            }
-
-            // Step 2: Create workflow_transitions table if missing
-            if ($this->isTableMissing('workflow_transitions')) {
-                $sql = "CREATE TABLE IF NOT EXISTS `" . $prefix . "workflow_transitions` (
-                    `id` int NOT NULL AUTO_INCREMENT,
-                    `asset_id` int DEFAULT 0,
-                    `ordering` int NOT NULL DEFAULT 0,
-                    `workflow_id` int NOT NULL,
-                    `published` tinyint NOT NULL DEFAULT 0,
-                    `title` varchar(255) NOT NULL,
-                    `description` text NOT NULL,
-                    `from_stage_id` int NOT NULL,
-                    `to_stage_id` int NOT NULL,
-                    `options` text NOT NULL,
-                    `checked_out_time` datetime DEFAULT NULL,
-                    `checked_out` int unsigned DEFAULT NULL,
-                    PRIMARY KEY (`id`),
-                    KEY `idx_title` (`title`(191)),
-                    KEY `idx_asset_id` (`asset_id`),
-                    KEY `idx_checked_out` (`checked_out`),
-                    KEY `idx_from_stage_id` (`from_stage_id`),
-                    KEY `idx_to_stage_id` (`to_stage_id`),
-                    KEY `idx_workflow_id` (`workflow_id`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci";
-
-                $db->setQuery($sql);
-                $db->execute();
-                $totalActions++;
-                $details[] = Text::_('COM_CSQUIRKYDBFIXES_DETAIL_CREATED_TRANSITIONS_TABLE');
-            }
-
-            // Step 3: Create workflow_associations table if missing
-            if ($this->isTableMissing('workflow_associations')) {
-                $sql = "CREATE TABLE IF NOT EXISTS `" . $prefix . "workflow_associations` (
-                    `item_id` int NOT NULL DEFAULT 0,
-                    `stage_id` int NOT NULL,
-                    `extension` varchar(50) NOT NULL,
-                    PRIMARY KEY (`item_id`, `extension`),
-                    KEY `idx_item_id` (`item_id`),
-                    KEY `idx_stage_id` (`stage_id`),
-                    KEY `idx_extension` (`extension`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci";
-
-                $db->setQuery($sql);
-                $db->execute();
-                $totalActions++;
-                $details[] = Text::_('COM_CSQUIRKYDBFIXES_DETAIL_CREATED_ASSOCIATIONS_TABLE');
-            }
-
-            // Step 4: Insert default workflow record
-            $query = "INSERT IGNORE INTO " . $db->quoteName('#__workflows') . " "
-                . "(" . $db->quoteName('id') . ", "
-                . $db->quoteName('asset_id') . ", "
-                . $db->quoteName('published') . ", "
-                . $db->quoteName('title') . ", "
-                . $db->quoteName('description') . ", "
-                . $db->quoteName('extension') . ", "
-                . $db->quoteName('default') . ", "
-                . $db->quoteName('ordering') . ", "
-                . $db->quoteName('created') . ", "
-                . $db->quoteName('created_by') . ", "
-                . $db->quoteName('modified') . ", "
-                . $db->quoteName('modified_by') . ", "
-                . $db->quoteName('checked_out_time') . ", "
-                . $db->quoteName('checked_out') . ") "
-                . "VALUES (1, 0, 1, 'COM_WORKFLOW_BASIC_WORKFLOW', '', 'com_content.article', 1, 1, "
-                . "CURRENT_TIMESTAMP(), 0, CURRENT_TIMESTAMP(), 0, NULL, NULL)";
-
-            $db->setQuery($query);
-            $db->execute();
-
-            if ($db->getAffectedRows() > 0) {
-                $totalActions++;
-                $details[] = Text::_('COM_CSQUIRKYDBFIXES_DETAIL_INSERTED_WORKFLOW');
-            }
-
-            // Step 5: Insert default stage record
-            $query = "INSERT IGNORE INTO " . $db->quoteName('#__workflow_stages') . " "
-                . "(" . $db->quoteName('id') . ", "
-                . $db->quoteName('asset_id') . ", "
-                . $db->quoteName('ordering') . ", "
-                . $db->quoteName('workflow_id') . ", "
-                . $db->quoteName('published') . ", "
-                . $db->quoteName('title') . ", "
-                . $db->quoteName('description') . ", "
-                . $db->quoteName('default') . ") "
-                . "VALUES (1, 0, 1, 1, 1, 'COM_WORKFLOW_BASIC_STAGE', '', 1)";
-
-            $db->setQuery($query);
-            $db->execute();
-
-            if ($db->getAffectedRows() > 0) {
-                $totalActions++;
-                $details[] = Text::_('COM_CSQUIRKYDBFIXES_DETAIL_INSERTED_STAGE');
-            }
-
-            // Step 6: Insert default transition records
-            $transitions = [
-                [1, 1, 1, 'UNPUBLISH',           '{"publishing":"0"}'],
-                [2, 2, 1, 'PUBLISH',             '{"publishing":"1"}'],
-                [3, 3, 1, 'TRASH',               '{"publishing":"-2"}'],
-                [4, 4, 1, 'ARCHIVE',             '{"publishing":"2"}'],
-                [5, 5, 1, 'FEATURE',             '{"featuring":"1"}'],
-                [6, 6, 1, 'UNFEATURE',           '{"featuring":"0"}'],
-                [7, 7, 1, 'PUBLISH_AND_FEATURE', '{"publishing":"1","featuring":"1"}'],
-            ];
-
-            $transitionsInserted = 0;
-
-            foreach ($transitions as $t) {
-                $query = "INSERT IGNORE INTO " . $db->quoteName('#__workflow_transitions') . " "
-                    . "(" . $db->quoteName('id') . ", "
-                    . $db->quoteName('asset_id') . ", "
-                    . $db->quoteName('published') . ", "
-                    . $db->quoteName('ordering') . ", "
-                    . $db->quoteName('workflow_id') . ", "
-                    . $db->quoteName('title') . ", "
-                    . $db->quoteName('description') . ", "
-                    . $db->quoteName('from_stage_id') . ", "
-                    . $db->quoteName('to_stage_id') . ", "
-                    . $db->quoteName('options') . ") "
-                    . "VALUES (" . $t[0] . ", 0, 1, " . $t[1] . ", " . $t[2] . ", "
-                    . $db->quote($t[3]) . ", '', -1, 1, " . $db->quote($t[4]) . ")";
-
-                $db->setQuery($query);
-                $db->execute();
-
-                if ($db->getAffectedRows() > 0) {
-                    $transitionsInserted++;
+            // Step 1: Create the missing tables. MySQL can't roll these back, so they come first.
+            foreach (self::WORKFLOW_TABLES as $table => $detail) {
+                if ($this->isTableMissing($table)) {
+                    $db->setQuery($this->getWorkflowTableSql($table))->execute();
+                    $actions++;
+                    $details[] = Text::_($detail);
                 }
             }
 
-            if ($transitionsInserted > 0) {
-                $totalActions += $transitionsInserted;
-                $details[] = Text::sprintf('COM_CSQUIRKYDBFIXES_DETAIL_INSERTED_TRANSITIONS', $transitionsInserted);
+            $created = $details;
+
+            $db->transactionStart();
+
+            try {
+                $workflow = $this->getDefaultWorkflow();
+                $inserted = false;
+
+                // Step 2: Insert the default workflow, but never next to workflows the site already has
+                if (!$workflow) {
+                    if ($this->countRows('workflows', "`extension` = '" . self::ARTICLE_WORKFLOW . "'") > 0) {
+                        throw new \RuntimeException(Text::_('COM_CSQUIRKYDBFIXES_ERROR_WORKFLOW_NEEDS_DEFAULT'));
+                    }
+
+                    $useDefaultId = $this->countRows('workflows', '`id` = 1') === 0;
+                    $db->setQuery($this->getInsertWorkflowSql($useDefaultId))->execute();
+                    $inserted = true;
+                    $workflow = $this->getDefaultWorkflow();
+                    $actions++;
+                    $details[] = Text::_('COM_CSQUIRKYDBFIXES_DETAIL_INSERTED_WORKFLOW');
+                }
+
+                // Step 3: Insert the default stage if the default workflow has no stages
+                if (!$workflow->stage_id) {
+                    if (!$inserted && $this->countRows('workflow_stages', '`workflow_id` = ' . (int) $workflow->id) > 0) {
+                        throw new \RuntimeException(Text::_('COM_CSQUIRKYDBFIXES_ERROR_WORKFLOW_NEEDS_DEFAULT'));
+                    }
+
+                    $useDefaultId = $this->countRows('workflow_stages', '`id` = 1') === 0;
+                    $db->setQuery($this->getInsertStageSql($useDefaultId, (int) $workflow->id))->execute();
+                    $workflow = $this->getDefaultWorkflow();
+                    $actions++;
+                    $details[] = Text::_('COM_CSQUIRKYDBFIXES_DETAIL_INSERTED_STAGE');
+                }
+
+                // Step 4: Insert the default transitions if Joomla's own workflow has none
+                if ($this->lacksBasicTransitions($workflow, $inserted)) {
+                    $useDefaultIds = $this->countRows('workflow_transitions', '`id` BETWEEN 1 AND 7') === 0;
+                    $db->setQuery($this->getInsertTransitionsSql($useDefaultIds, (int) $workflow->id, (int) $workflow->stage_id))->execute();
+                    $count = (int) $db->getAffectedRows();
+                    $actions += $count;
+                    $details[] = Text::sprintf('COM_CSQUIRKYDBFIXES_DETAIL_INSERTED_TRANSITIONS', $count);
+                }
+
+                $db->transactionCommit();
+            } catch (\Exception $e) {
+                $db->transactionRollback();
+
+                throw $e;
             }
 
             return [
                 'success'       => true,
-                'affected_rows' => $totalActions,
-                'message'       => Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_MISSING_WORKFLOW_RESULT', $totalActions)
-                    . ($totalActions > 0 ? ' (' . implode('; ', $details) . ')' : ''),
+                'affected_rows' => $actions,
+                'message'       => $actions > 0
+                    ? Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_MISSING_WORKFLOW_RESULT', $actions) . ' (' . implode('; ', $details) . ')'
+                    : Text::_('COM_CSQUIRKYDBFIXES_NO_ISSUES_FOUND'),
             ];
         } catch (\Exception $e) {
             return [
                 'success'       => false,
                 'affected_rows' => 0,
-                'message'       => $e->getMessage(),
+                'message'       => ($created ? implode('; ', $created) . '. ' : '') . $e->getMessage(),
             ];
         }
     }
 
     /**
-     * Fix missing workflow associations for articles migrated from Joomla 3
+     * Give articles without a valid workflow stage the default stage for their category
      *
      * After migrating from Joomla 3 to Joomla 4/5, some or all articles don't appear
-     * in the Article Manager because they lack entries in the #__workflow_associations table.
+     * in the Article Manager because they lack entries in the #__workflow_associations
+     * table, or because the stage in their entry no longer exists.
      *
      * @return  array  Result array
      *
@@ -397,29 +614,52 @@ class FixesModel extends BaseDatabaseModel
         $db = $this->getDatabase();
 
         try {
-            // Insert workflow associations for articles that don't have them
-            $query = "INSERT INTO " . $db->quoteName('#__workflow_associations') . " "
-                . "(" . $db->quoteName('item_id') . ", "
-                . $db->quoteName('stage_id') . ", "
-                . $db->quoteName('extension') . ") "
-                . "SELECT c." . $db->quoteName('id') . " AS " . $db->quoteName('item_id') . ", "
-                . "'1', 'com_content.article' "
-                . "FROM " . $db->quoteName('#__content', 'c') . " "
-                . "WHERE NOT EXISTS ("
-                . "SELECT wa." . $db->quoteName('item_id') . " "
-                . "FROM " . $db->quoteName('#__workflow_associations', 'wa') . " "
-                . "WHERE wa." . $db->quoteName('item_id') . " = c." . $db->quoteName('id')
-                . ")";
+            if ($this->isWorkflowTableMissing()) {
+                throw new \RuntimeException(Text::_('COM_CSQUIRKYDBFIXES_ERROR_RUN_WORKFLOW_FIX_FIRST'));
+            }
 
-            $db->setQuery($query);
-            $db->execute();
+            // Let Joomla decide on the stage for each category before anything is written
+            $query = $this->getHiddenArticlesQuery()
+                ->select('DISTINCT ' . $db->quoteName('c.catid'));
 
-            $affectedRows = $db->getAffectedRows();
+            $workflow = new Workflow(self::ARTICLE_WORKFLOW, Factory::getApplication(), $db);
+            $stages   = [];
+
+            foreach ($db->setQuery($query)->loadColumn() ?: [] as $categoryId) {
+                $stageId = (int) $workflow->getDefaultStageByCategory((int) $categoryId);
+
+                if (!$stageId) {
+                    throw new \RuntimeException(Text::_('COM_CSQUIRKYDBFIXES_ERROR_RUN_WORKFLOW_FIX_FIRST'));
+                }
+
+                $stages[$stageId][] = (int) $categoryId;
+            }
+
+            $affectedRows = 0;
+
+            $db->transactionStart();
+
+            try {
+                foreach ($stages as $stageId => $categoryIds) {
+                    foreach ($this->getAssociationStatements((string) $stageId, implode(', ', $categoryIds)) as $sql) {
+                        $db->setQuery($sql)->execute();
+                        $affectedRows += (int) $db->getAffectedRows();
+                    }
+                }
+
+                $db->transactionCommit();
+            } catch (\Exception $e) {
+                $db->transactionRollback();
+
+                throw $e;
+            }
 
             return [
                 'success'       => true,
                 'affected_rows' => $affectedRows,
-                'message'       => Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_WORKFLOW_ASSOCIATIONS_RESULT', $affectedRows),
+                'message'       => $affectedRows > 0
+                    ? Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_WORKFLOW_ASSOCIATIONS_RESULT', $affectedRows)
+                    : Text::_('COM_CSQUIRKYDBFIXES_NO_ISSUES_FOUND'),
             ];
         } catch (\Exception $e) {
             return [
@@ -434,7 +674,8 @@ class FixesModel extends BaseDatabaseModel
      * Fix missing Smart Search submenu items in administrator menu
      *
      * Sometimes the Smart Search submenu items (Index, Maps, Filters, Searches)
-     * go missing from the Components menu. This fix recreates them.
+     * go missing from the Components menu. This fix recreates them with Joomla's
+     * own menu table class, which keeps the menu tree valid.
      *
      * @return  array  Result array
      *
@@ -442,154 +683,134 @@ class FixesModel extends BaseDatabaseModel
      */
     protected function fixSmartSearchMenu(): array
     {
-        $db = $this->getDatabase();
+        $db            = $this->getDatabase();
+        $insertedCount = 0;
 
         try {
-            // Define the 4 submenu items that should exist
-            $submenus = [
-                'index'    => ['title' => 'com_finder_index', 'alias' => 'Smart-Search-Index', 'view' => 'index', 'icon' => 'class:finder'],
-                'maps'     => ['title' => 'com_finder_maps', 'alias' => 'Smart-Search-Maps', 'view' => 'maps', 'icon' => 'class:finder-maps'],
-                'filters'  => ['title' => 'com_finder_filters', 'alias' => 'Smart-Search-Filters', 'view' => 'filters', 'icon' => 'class:finder-filters'],
-                'searches' => ['title' => 'com_finder_searches', 'alias' => 'Smart-Search-Searches', 'view' => 'searches', 'icon' => 'class:finder-searches'],
-            ];
-
             // Get the parent Smart Search menu item
-            $query = $db->getQuery(true)
-                ->select([$db->quoteName('id'), $db->quoteName('rgt')])
+            $query = $this->newQuery()
+                ->select($db->quoteName('id'))
                 ->from($db->quoteName('#__menu'))
                 ->where($db->quoteName('menutype') . ' = ' . $db->quote('main'))
                 ->where($db->quoteName('link') . ' = ' . $db->quote('index.php?option=com_finder'))
                 ->where($db->quoteName('client_id') . ' = 1');
-            $db->setQuery($query);
-            $parent = $db->loadObject();
+            $parentId = (int) $db->setQuery($query)->loadResult();
 
-            if (!$parent) {
-                return [
-                    'success'       => false,
-                    'affected_rows' => 0,
-                    'message'       => Text::_('COM_CSQUIRKYDBFIXES_ERROR_SMART_SEARCH_PARENT_NOT_FOUND'),
-                ];
+            if (!$parentId) {
+                throw new \RuntimeException(Text::_('COM_CSQUIRKYDBFIXES_ERROR_SMART_SEARCH_PARENT_NOT_FOUND'));
             }
 
-            $parentId = (int) $parent->id;
-
             // Get the component_id for com_finder
-            $query = $db->getQuery(true)
+            $query = $this->newQuery()
                 ->select($db->quoteName('extension_id'))
                 ->from($db->quoteName('#__extensions'))
                 ->where($db->quoteName('element') . ' = ' . $db->quote('com_finder'))
                 ->where($db->quoteName('type') . ' = ' . $db->quote('component'));
-            $db->setQuery($query);
-            $componentId = (int) $db->loadResult();
+            $componentId = (int) $db->setQuery($query)->loadResult();
 
             if (!$componentId) {
-                return [
-                    'success'       => false,
-                    'affected_rows' => 0,
-                    'message'       => Text::_('COM_CSQUIRKYDBFIXES_ERROR_FINDER_COMPONENT_NOT_FOUND'),
-                ];
+                throw new \RuntimeException(Text::_('COM_CSQUIRKYDBFIXES_ERROR_FINDER_COMPONENT_NOT_FOUND'));
             }
 
-            // Check which submenu items are missing
-            $missingItems = [];
-            foreach ($submenus as $key => $item) {
-                $query = $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__menu'))
-                    ->where($db->quoteName('menutype') . ' = ' . $db->quote('main'))
-                    ->where($db->quoteName('link') . ' LIKE ' . $db->quote('%com_finder&view=' . $item['view'] . '%'))
-                    ->where($db->quoteName('client_id') . ' = 1');
-                $db->setQuery($query);
+            $factory = Factory::getApplication()->bootComponent('com_menus')->getMVCFactory();
 
-                if ((int) $db->loadResult() === 0) {
-                    $missingItems[$key] = $item;
+            foreach ($this->getMissingSmartSearchViews() as $view) {
+                $item  = self::SMART_SEARCH_MENU[$view];
+                $table = $factory->createTable('Menu', 'Administrator');
+
+                $data = [
+                    'menutype'          => 'main',
+                    'title'             => $item['title'],
+                    'alias'             => $item['alias'],
+                    'note'              => '',
+                    'path'              => '',
+                    'link'              => 'index.php?option=com_finder&view=' . $view,
+                    'type'              => 'component',
+                    'published'         => 1,
+                    'parent_id'         => $parentId,
+                    'component_id'      => $componentId,
+                    'browserNav'        => 0,
+                    'access'            => 0,
+                    'img'               => $item['img'],
+                    'template_style_id' => 0,
+                    'params'            => '{}',
+                    'home'              => 0,
+                    'language'          => '*',
+                    'client_id'         => 1,
+                ];
+
+                $table->setLocation($parentId, 'last-child');
+
+                if (!$table->bind($data) || !$table->check() || !$table->store()) {
+                    throw new \RuntimeException($item['title'] . ': ' . strip_tags((string) $table->getError()));
                 }
-            }
-
-            if (empty($missingItems)) {
-                return [
-                    'success'       => true,
-                    'affected_rows' => 0,
-                    'message'       => Text::_('COM_CSQUIRKYDBFIXES_SMART_SEARCH_MENU_ALREADY_EXISTS'),
-                ];
-            }
-
-            // Get the max menu ID
-            $query = $db->getQuery(true)
-                ->select('MAX(' . $db->quoteName('id') . ')')
-                ->from($db->quoteName('#__menu'));
-            $db->setQuery($query);
-            $maxId = (int) $db->loadResult();
-
-            // Get the max lft value
-            $query = $db->getQuery(true)
-                ->select('MAX(' . $db->quoteName('lft') . ')')
-                ->from($db->quoteName('#__menu'));
-            $db->setQuery($query);
-            $maxLft = (int) $db->loadResult();
-
-            // Insert the missing menu items
-            $insertedCount = 0;
-            $nextId = $maxId + 1;
-            $nextLft = $maxLft + 1;
-
-            foreach ($missingItems as $key => $item) {
-                $columns = [
-                    'id', 'menutype', 'title', 'alias', 'note', 'path', 'link', 'type',
-                    'published', 'parent_id', 'level', 'component_id', 'checked_out',
-                    'checked_out_time', 'browserNav', 'access', 'img', 'template_style_id',
-                    'params', 'lft', 'rgt', 'home', 'language', 'client_id', 'publish_up', 'publish_down'
-                ];
-
-                $values = [
-                    $nextId,
-                    $db->quote('main'),
-                    $db->quote($item['title']),
-                    $db->quote($item['alias']),
-                    $db->quote(''),
-                    $db->quote('Smart Search/' . $item['alias']),
-                    $db->quote('index.php?option=com_finder&view=' . $item['view']),
-                    $db->quote('component'),
-                    1,
-                    $parentId,
-                    2,
-                    $componentId,
-                    'NULL',
-                    'NULL',
-                    0,
-                    0,
-                    $db->quote($item['icon']),
-                    0,
-                    $db->quote(''),
-                    $nextLft,
-                    $nextLft + 1,
-                    0,
-                    $db->quote('*'),
-                    1,
-                    'NULL',
-                    'NULL'
-                ];
-
-                $query = $db->getQuery(true)
-                    ->insert($db->quoteName('#__menu'))
-                    ->columns($db->quoteName($columns))
-                    ->values(implode(',', $values));
-
-                $db->setQuery($query);
-                $db->execute();
 
                 $insertedCount++;
-                $nextId++;
-                $nextLft += 2;
             }
-
-            // Rebuild the menu tree using Joomla's table class
-            $this->rebuildMenuTree();
 
             return [
                 'success'       => true,
                 'affected_rows' => $insertedCount,
-                'message'       => Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_SMART_SEARCH_MENU_RESULT', $insertedCount),
+                'message'       => $insertedCount > 0
+                    ? Text::sprintf('COM_CSQUIRKYDBFIXES_FIX_SMART_SEARCH_MENU_RESULT', $insertedCount)
+                    : Text::_('COM_CSQUIRKYDBFIXES_SMART_SEARCH_MENU_ALREADY_EXISTS'),
+            ];
+        } catch (\Exception $e) {
+            return [
+                'success'       => false,
+                'affected_rows' => $insertedCount,
+                'message'       => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Fix missing finder_tokens MEMORY table
+     *
+     * @return  array  Result array
+     *
+     * @since   1.0.0
+     */
+    protected function fixFinderTokens(): array
+    {
+        return $this->createFinderTable('finder_tokens', 'COM_CSQUIRKYDBFIXES_FIX_FINDER_TOKENS_RESULT');
+    }
+
+    /**
+     * Fix missing finder_tokens_aggregate MEMORY table
+     *
+     * @return  array  Result array
+     *
+     * @since   1.0.0
+     */
+    protected function fixFinderTokensAggregate(): array
+    {
+        return $this->createFinderTable('finder_tokens_aggregate', 'COM_CSQUIRKYDBFIXES_FIX_FINDER_TOKENS_AGG_RESULT');
+    }
+
+    /**
+     * Create one of the Smart Search MEMORY tables if it is missing
+     *
+     * @param   string  $table      The table name without prefix
+     * @param   string  $resultKey  The language key to show when the table was created
+     *
+     * @return  array  Result array
+     *
+     * @since   1.2.3
+     */
+    protected function createFinderTable(string $table, string $resultKey): array
+    {
+        try {
+            $missing = $this->isTableMissing($table);
+
+            if ($missing) {
+                $this->getDatabase()->setQuery($this->getFinderTableSql($table))->execute();
+            }
+
+            return [
+                'success'       => true,
+                'affected_rows' => $missing ? 1 : 0,
+                'message'       => Text::_($missing ? $resultKey : 'COM_CSQUIRKYDBFIXES_NO_ISSUES_FOUND'),
             ];
         } catch (\Exception $e) {
             return [
@@ -597,28 +818,6 @@ class FixesModel extends BaseDatabaseModel
                 'affected_rows' => 0,
                 'message'       => $e->getMessage(),
             ];
-        }
-    }
-
-    /**
-     * Rebuild the menu tree to fix lft/rgt values
-     *
-     * @return  void
-     *
-     * @since   1.0.0
-     */
-    protected function rebuildMenuTree(): void
-    {
-        try {
-            $table = Factory::getApplication()->bootComponent('com_menus')
-                ->getMVCFactory()
-                ->createTable('Menu', 'Administrator');
-
-            if ($table) {
-                $table->rebuild();
-            }
-        } catch (\Exception $e) {
-            // Silently fail - the menu items are inserted, just tree might need manual rebuild
         }
     }
 
@@ -678,20 +877,120 @@ class FixesModel extends BaseDatabaseModel
     protected function isTableMissing(string $tableName): bool
     {
         $db = $this->getDatabase();
-        $fullName = $db->getPrefix() . $tableName;
 
-        $db->setQuery("SHOW TABLES LIKE " . $db->quote($fullName));
-        $result = $db->loadResult();
+        // The underscore is a wildcard in LIKE, so escape it to match this one table only
+        $pattern = $db->escape($db->getPrefix() . $tableName, true);
 
-        return empty($result);
+        return empty($db->setQuery('SHOW TABLES LIKE ' . $db->quote($pattern, false))->loadResult());
+    }
+
+    /**
+     * Check if one of the 4 workflow tables is missing
+     *
+     * @return  bool  True if at least one table is missing
+     *
+     * @since   1.2.3
+     */
+    protected function isWorkflowTableMissing(): bool
+    {
+        foreach (array_keys(self::WORKFLOW_TABLES) as $table) {
+            if ($this->isTableMissing($table)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Count the rows in a table
+     *
+     * @param   string  $table  The table name without prefix
+     * @param   string  $where  The condition
+     *
+     * @return  int
+     *
+     * @since   1.2.3
+     */
+    protected function countRows(string $table, string $where): int
+    {
+        return (int) $this->getDatabase()
+            ->setQuery('SELECT COUNT(*) FROM `#__' . $table . '` WHERE ' . $where)
+            ->loadResult();
+    }
+
+    /**
+     * Get the published default workflow for articles
+     *
+     * @return  object|null  Object with id, title and stage_id (the published default
+     *                       stage, or null if there is none), or null without a workflow
+     *
+     * @since   1.2.3
+     */
+    protected function getDefaultWorkflow(): ?object
+    {
+        return $this->getDatabase()->setQuery(
+            "SELECT w.`id`, w.`title`, ws.`id` AS `stage_id`"
+            . " FROM `#__workflows` AS w"
+            . " LEFT JOIN `#__workflow_stages` AS ws"
+            . " ON ws.`workflow_id` = w.`id` AND ws.`default` = 1 AND ws.`published` = 1"
+            . " WHERE w.`extension` = '" . self::ARTICLE_WORKFLOW . "' AND w.`default` = 1 AND w.`published` = 1"
+            . " ORDER BY ws.`id` IS NULL, w.`id`, ws.`id` LIMIT 1"
+        )->loadObject() ?: null;
+    }
+
+    /**
+     * Check if the default workflow is Joomla's own and lost its transitions
+     *
+     * A workflow with some transitions left is someone's choice, so it doesn't count.
+     *
+     * @param   object  $workflow  The default workflow
+     * @param   bool    $inserted  True if this fix just inserted the workflow
+     *
+     * @return  bool
+     *
+     * @since   1.2.3
+     */
+    protected function lacksBasicTransitions(object $workflow, bool $inserted = false): bool
+    {
+        return ($inserted || (int) $workflow->id === 1)
+            && $workflow->title === self::BASIC_WORKFLOW
+            && $this->countRows('workflow_transitions', '`workflow_id` = ' . (int) $workflow->id) === 0;
+    }
+
+    /**
+     * Get a query for the articles Joomla leaves out of the Article Manager
+     *
+     * The Article Manager only shows articles with a workflow association that leads
+     * to an existing stage in an existing workflow.
+     *
+     * @return  QueryInterface  Query without a select clause
+     *
+     * @since   1.2.3
+     */
+    protected function getHiddenArticlesQuery(): QueryInterface
+    {
+        $db = $this->getDatabase();
+
+        return $this->newQuery()
+            ->from($db->quoteName('#__content', 'c'))
+            ->join(
+                'LEFT',
+                $db->quoteName('#__workflow_associations', 'wa'),
+                $db->quoteName('wa.item_id') . ' = ' . $db->quoteName('c.id')
+                . ' AND ' . $db->quoteName('wa.extension') . ' = ' . $db->quote(self::ARTICLE_WORKFLOW)
+            )
+            ->join('LEFT', $db->quoteName('#__workflow_stages', 'ws'), $db->quoteName('ws.id') . ' = ' . $db->quoteName('wa.stage_id'))
+            ->join('LEFT', $db->quoteName('#__workflows', 'w'), $db->quoteName('w.id') . ' = ' . $db->quoteName('ws.workflow_id'))
+            ->where($db->quoteName('w.id') . ' IS NULL');
     }
 
     /**
      * Check if the workflow system is incomplete
      *
-     * Checks all 4 workflow tables: workflows, workflow_stages,
-     * workflow_transitions, and workflow_associations. Returns true if any
-     * table is missing or if the default records are not present.
+     * Returns true if a workflow table is missing, if there is no published default
+     * article workflow with a published default stage, or if Joomla's own default
+     * workflow has no transitions. Other workflows a site uses are fine as they are.
      *
      * @return  bool  True if any part of the workflow system is missing
      *
@@ -699,87 +998,55 @@ class FixesModel extends BaseDatabaseModel
      */
     public function isDefaultWorkflowMissing(): bool
     {
-        $db = $this->getDatabase();
-
-        // Check if workflow_stages table exists
-        if ($this->isTableMissing('workflow_stages')) {
+        if ($this->isWorkflowTableMissing()) {
             return true;
         }
 
-        // Check if workflow_transitions table exists
-        if ($this->isTableMissing('workflow_transitions')) {
-            return true;
-        }
+        $workflow = $this->getDefaultWorkflow();
 
-        // Check if workflow_associations table exists
-        if ($this->isTableMissing('workflow_associations')) {
-            return true;
-        }
-
-        // Check if default workflow record exists
-        $query = $db->getQuery(true)
-            ->select('COUNT(*)')
-            ->from($db->quoteName('#__workflows'))
-            ->where($db->quoteName('id') . ' = 1')
-            ->where($db->quoteName('extension') . ' = ' . $db->quote('com_content.article'));
-        $db->setQuery($query);
-
-        if ((int) $db->loadResult() === 0) {
-            return true;
-        }
-
-        // Check if default stage record exists
-        $query = $db->getQuery(true)
-            ->select('COUNT(*)')
-            ->from($db->quoteName('#__workflow_stages'))
-            ->where($db->quoteName('id') . ' = 1')
-            ->where($db->quoteName('workflow_id') . ' = 1');
-        $db->setQuery($query);
-
-        if ((int) $db->loadResult() === 0) {
-            return true;
-        }
-
-        // Check if default transitions exist (should be 7)
-        $query = $db->getQuery(true)
-            ->select('COUNT(*)')
-            ->from($db->quoteName('#__workflow_transitions'))
-            ->where($db->quoteName('workflow_id') . ' = 1');
-        $db->setQuery($query);
-
-        if ((int) $db->loadResult() < 7) {
-            return true;
-        }
-
-        return false;
+        return !$workflow || !$workflow->stage_id || $this->lacksBasicTransitions($workflow);
     }
 
     /**
-     * Get count of articles missing workflow associations
+     * Get count of articles with a missing or broken workflow association
      *
-     * @return  int  Number of articles without workflow associations
+     * @return  int  Number of articles that don't appear in the Article Manager
      *
      * @since   1.0.0
      */
     public function getMissingWorkflowAssociationsCount(): int
     {
-        $db = $this->getDatabase();
+        $query = $this->getHiddenArticlesQuery()->select('COUNT(*)');
 
-        $query = $db->getQuery(true)
-            ->select('COUNT(*)')
-            ->from($db->quoteName('#__content', 'c'))
-            ->where(
-                'NOT EXISTS ('
-                . $db->getQuery(true)
-                    ->select('1')
-                    ->from($db->quoteName('#__workflow_associations', 'wa'))
-                    ->where('wa.' . $db->quoteName('item_id') . ' = c.' . $db->quoteName('id'))
-                . ')'
-            );
+        return (int) $this->getDatabase()->setQuery($query)->loadResult();
+    }
 
-        $db->setQuery($query);
+    /**
+     * Get the Smart Search views without a submenu item
+     *
+     * @return  string[]
+     *
+     * @since   1.2.3
+     */
+    protected function getMissingSmartSearchViews(): array
+    {
+        $db      = $this->getDatabase();
+        $missing = [];
 
-        return (int) $db->loadResult();
+        foreach (array_keys(self::SMART_SEARCH_MENU) as $view) {
+            $query = $this->newQuery()
+                ->select('COUNT(*)')
+                ->from($db->quoteName('#__menu'))
+                ->where($db->quoteName('menutype') . ' = ' . $db->quote('main'))
+                ->where($db->quoteName('link') . ' LIKE ' . $db->quote('%com_finder&view=' . $view . '%'))
+                ->where($db->quoteName('client_id') . ' = 1');
+
+            if ((int) $db->setQuery($query)->loadResult() === 0) {
+                $missing[] = $view;
+            }
+        }
+
+        return $missing;
     }
 
     /**
@@ -791,26 +1058,7 @@ class FixesModel extends BaseDatabaseModel
      */
     public function getMissingSmartSearchMenuCount(): int
     {
-        $db = $this->getDatabase();
-
-        $views = ['index', 'maps', 'filters', 'searches'];
-        $missingCount = 0;
-
-        foreach ($views as $view) {
-            $query = $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__menu'))
-                ->where($db->quoteName('menutype') . ' = ' . $db->quote('main'))
-                ->where($db->quoteName('link') . ' LIKE ' . $db->quote('%com_finder&view=' . $view . '%'))
-                ->where($db->quoteName('client_id') . ' = 1');
-            $db->setQuery($query);
-
-            if ((int) $db->loadResult() === 0) {
-                $missingCount++;
-            }
-        }
-
-        return $missingCount;
+        return \count($this->getMissingSmartSearchViews());
     }
 
     /**
@@ -822,13 +1070,7 @@ class FixesModel extends BaseDatabaseModel
      */
     public function isFinderTokensMissing(): bool
     {
-        $db = $this->getDatabase();
-        $tableName = str_replace('#__', $db->getPrefix(), '#__finder_tokens');
-
-        $db->setQuery("SHOW TABLES LIKE " . $db->quote($tableName));
-        $result = $db->loadResult();
-
-        return empty($result);
+        return $this->isTableMissing('finder_tokens');
     }
 
     /**
@@ -840,104 +1082,7 @@ class FixesModel extends BaseDatabaseModel
      */
     public function isFinderTokensAggregateMissing(): bool
     {
-        $db = $this->getDatabase();
-        $tableName = str_replace('#__', $db->getPrefix(), '#__finder_tokens_aggregate');
-
-        $db->setQuery("SHOW TABLES LIKE " . $db->quote($tableName));
-        $result = $db->loadResult();
-
-        return empty($result);
-    }
-
-    /**
-     * Fix missing finder_tokens MEMORY table
-     *
-     * @return  array  Result array
-     *
-     * @since   1.0.0
-     */
-    protected function fixFinderTokens(): array
-    {
-        $db = $this->getDatabase();
-        $prefix = $db->getPrefix();
-        $collations = $this->getFinderCollations();
-
-        try {
-            $sql = "CREATE TABLE IF NOT EXISTS `" . $prefix . "finder_tokens` (
-                `term` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL,
-                `stem` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL DEFAULT '',
-                `common` tinyint unsigned NOT NULL DEFAULT 0,
-                `phrase` tinyint unsigned NOT NULL DEFAULT 0,
-                `weight` float unsigned NOT NULL DEFAULT 1,
-                `context` tinyint unsigned NOT NULL DEFAULT 2,
-                `language` char(7) NOT NULL DEFAULT '',
-                KEY `idx_word` (`term`),
-                KEY `idx_stem` (`stem`),
-                KEY `idx_context` (`context`),
-                KEY `idx_language` (`language`)
-            ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=" . $collations['table'];
-
-            $db->setQuery($sql);
-            $db->execute();
-
-            return [
-                'success'       => true,
-                'affected_rows' => 1,
-                'message'       => Text::_('COM_CSQUIRKYDBFIXES_FIX_FINDER_TOKENS_RESULT'),
-            ];
-        } catch (\Exception $e) {
-            return [
-                'success'       => false,
-                'affected_rows' => 0,
-                'message'       => $e->getMessage(),
-            ];
-        }
-    }
-
-    /**
-     * Fix missing finder_tokens_aggregate MEMORY table
-     *
-     * @return  array  Result array
-     *
-     * @since   1.0.0
-     */
-    protected function fixFinderTokensAggregate(): array
-    {
-        $db = $this->getDatabase();
-        $prefix = $db->getPrefix();
-        $collations = $this->getFinderCollations();
-
-        try {
-            $sql = "CREATE TABLE IF NOT EXISTS `" . $prefix . "finder_tokens_aggregate` (
-                `term_id` int unsigned NOT NULL,
-                `term` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL,
-                `stem` varchar(75) CHARACTER SET utf8mb4 COLLATE " . $collations['term'] . " NOT NULL DEFAULT '',
-                `common` tinyint unsigned NOT NULL DEFAULT 0,
-                `phrase` tinyint unsigned NOT NULL DEFAULT 0,
-                `term_weight` float unsigned NOT NULL DEFAULT 0,
-                `context` tinyint unsigned NOT NULL DEFAULT 2,
-                `context_weight` float unsigned NOT NULL DEFAULT 0,
-                `total_weight` float unsigned NOT NULL DEFAULT 0,
-                `language` char(7) NOT NULL DEFAULT '',
-                KEY `token` (`term`),
-                KEY `keyword_id` (`term_id`)
-            ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=" . $collations['table'];
-
-            $db->setQuery($sql);
-            $db->execute();
-
-            return [
-                'success'       => true,
-                'affected_rows' => 1,
-                'message'       => Text::_('COM_CSQUIRKYDBFIXES_FIX_FINDER_TOKENS_AGG_RESULT'),
-            ];
-        } catch (\Exception $e) {
-            return [
-                'success'       => false,
-                'affected_rows' => 0,
-                'message'       => $e->getMessage(),
-            ];
-        }
+        return $this->isTableMissing('finder_tokens_aggregate');
     }
 
     /**
@@ -983,61 +1128,62 @@ class FixesModel extends BaseDatabaseModel
         $output[] = "-- Date: " . Factory::getDate()->format('Y-m-d H:i:s');
         $output[] = "-- Tables: " . implode(', ', $realTableNames);
         $output[] = "";
-        $output[] = "SET FOREIGN_KEY_CHECKS=0;";
+        $output[] = "SET NAMES utf8mb4;";
+        $output[] = "SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO';";
+        $output[] = "SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0;";
         $output[] = "";
 
-        foreach ($tables as $table) {
-            $realTable = str_replace('#__', $db->getPrefix(), $table);
+        try {
+            foreach ($tables as $table) {
+                $realTable = str_replace('#__', $db->getPrefix(), $table);
 
-            // Get table structure
-            $output[] = "-- --------------------------------------------------------";
-            $output[] = "-- Table structure for table `" . $realTable . "`";
-            $output[] = "-- --------------------------------------------------------";
-            $output[] = "";
-
-            try {
-                $db->setQuery("SHOW CREATE TABLE " . $db->quoteName($realTable));
-                $createTable = $db->loadRow();
-
-                if ($createTable && isset($createTable[1])) {
-                    $output[] = "DROP TABLE IF EXISTS `" . $realTable . "`;";
-                    $output[] = $createTable[1] . ";";
+                if ($this->isTableMissing(substr($table, 3))) {
+                    $output[] = "-- Table `" . $realTable . "` did not exist when this backup was made";
                     $output[] = "";
+
+                    continue;
                 }
 
-                // Get table data
+                // Read everything first, so a table that can't be read never ends up as a DROP without its data
+                $createTable = $db->setQuery("SHOW CREATE TABLE " . $db->quoteName($realTable))->loadRow();
+                $rows        = $db->setQuery($this->newQuery()->select('*')->from($db->quoteName($realTable)))->loadAssocList();
+
+                if (empty($createTable[1]) || !\is_array($rows)) {
+                    throw new \RuntimeException($realTable);
+                }
+
+                $output[] = "-- --------------------------------------------------------";
+                $output[] = "-- Table structure for table `" . $realTable . "`";
+                $output[] = "-- --------------------------------------------------------";
+                $output[] = "";
+                $output[] = "DROP TABLE IF EXISTS `" . $realTable . "`;";
+                $output[] = $createTable[1] . ";";
+                $output[] = "";
                 $output[] = "-- --------------------------------------------------------";
                 $output[] = "-- Data for table `" . $realTable . "`";
                 $output[] = "-- --------------------------------------------------------";
                 $output[] = "";
 
-                $query = $db->getQuery(true)
-                    ->select('*')
-                    ->from($db->quoteName($realTable));
-                $db->setQuery($query);
-                $rows = $db->loadAssocList();
+                foreach ($rows as $row) {
+                    $values = array_map(
+                        static fn ($value) => $value === null ? 'NULL' : $db->quote($value),
+                        array_values($row)
+                    );
 
-                if (!empty($rows)) {
-                    foreach ($rows as $row) {
-                        $columns = array_keys($row);
-                        $values = array_map(function ($value) use ($db) {
-                            if ($value === null) {
-                                return 'NULL';
-                            }
-                            return $db->quote($value);
-                        }, array_values($row));
-
-                        $output[] = "INSERT INTO `" . $realTable . "` (`" . implode('`, `', $columns) . "`) VALUES (" . implode(', ', $values) . ");";
-                    }
-                    $output[] = "";
+                    $output[] = "INSERT INTO `" . $realTable . "` (`" . implode('`, `', array_keys($row)) . "`) VALUES (" . implode(', ', $values) . ");";
                 }
-            } catch (\Exception $e) {
-                $output[] = "-- Error backing up table " . $realTable . ": " . $e->getMessage();
+
                 $output[] = "";
             }
+        } catch (\Exception $e) {
+            return [
+                'success' => false,
+                'message' => Text::sprintf('COM_CSQUIRKYDBFIXES_ERROR_BACKUP_FAILED', $e->getMessage()),
+            ];
         }
 
-        $output[] = "SET FOREIGN_KEY_CHECKS=1;";
+        $output[] = "SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;";
+        $output[] = "SET SQL_MODE=@OLD_SQL_MODE;";
         $output[] = "";
         $output[] = "-- End of backup";
 
@@ -1061,33 +1207,41 @@ class FixesModel extends BaseDatabaseModel
     /**
      * Get diagnostics for all fixes
      *
-     * @return  array  Array of fix IDs to diagnostic info
+     * Each check runs on its own, so one that can't run never takes the page down.
+     *
+     * @return  array  Array of fix IDs to diagnostic info with 'is_missing', 'missing_count'
+     *                 and 'message' (null to use the fix's own text) keys
      *
      * @since   1.0.0
      */
     public function getDiagnostics(): array
     {
-        return [
-            'missing_workflow' => [
-                'is_missing'    => $this->isDefaultWorkflowMissing(),
-                'missing_count' => null,
-            ],
-            'workflow_associations' => [
-                'is_missing'    => false,
-                'missing_count' => $this->getMissingWorkflowAssociationsCount(),
-            ],
-            'smart_search_menu' => [
-                'is_missing'    => false,
-                'missing_count' => $this->getMissingSmartSearchMenuCount(),
-            ],
-            'finder_tokens' => [
-                'is_missing'    => $this->isFinderTokensMissing(),
-                'missing_count' => null,
-            ],
-            'finder_tokens_aggregate' => [
-                'is_missing'    => $this->isFinderTokensAggregateMissing(),
-                'missing_count' => null,
-            ],
+        $checks = [
+            'missing_workflow'        => fn () => $this->isDefaultWorkflowMissing(),
+            'workflow_associations'   => fn () => $this->isWorkflowTableMissing()
+                ? Text::_('COM_CSQUIRKYDBFIXES_ERROR_RUN_WORKFLOW_FIX_FIRST')
+                : $this->getMissingWorkflowAssociationsCount(),
+            'smart_search_menu'       => fn () => $this->getMissingSmartSearchMenuCount(),
+            'finder_tokens'           => fn () => $this->isFinderTokensMissing(),
+            'finder_tokens_aggregate' => fn () => $this->isFinderTokensAggregateMissing(),
         ];
+
+        $diagnostics = [];
+
+        foreach ($checks as $fixId => $check) {
+            try {
+                $result = $check();
+            } catch (\Exception $e) {
+                $result = Text::sprintf('COM_CSQUIRKYDBFIXES_DIAGNOSTIC_FAILED', $e->getMessage());
+            }
+
+            $diagnostics[$fixId] = [
+                'is_missing'    => $result === true || \is_string($result),
+                'missing_count' => \is_int($result) ? $result : null,
+                'message'       => \is_string($result) ? $result : null,
+            ];
+        }
+
+        return $diagnostics;
     }
 }

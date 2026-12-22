@@ -1,0 +1,2 @@
+# Language files use LF line endings, also in the ZIP built from a Windows checkout
+*.ini text eol=lf

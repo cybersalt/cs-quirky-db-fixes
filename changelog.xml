@@ -3,6 +3,29 @@
     <changelog>
         <element>com_csquirkydbfixes</element>
         <type>component</type>
+        <version>1.2.3</version>
+        <change>
+            <item>Clearer results: After running a fix, the page shows what was done, or that there was nothing to fix.</item>
+            <item>The SQL shown is the SQL that runs: The SQL on the page now comes from the same code as the fix.</item>
+            <item>MySQL and MariaDB only: The fixes are written for MySQL and MariaDB, so the component no longer installs on a site with another database.</item>
+            <item>Joomla 6: The component no longer uses calls that Joomla 6 marks as deprecated.</item>
+        </change>
+        <language>
+            <item>Translations: New and changed texts are translated in all 15 languages. The older German and Polish texts now use the correct spelling, with umlauts and Polish letters. The Smart Search table fixes now explain more accurately why a table can be missing.</item>
+        </language>
+        <fix>
+            <item>The page opens when a workflow table is missing: The component's page showed an error when one of the workflow tables was missing, so the fix for it couldn't be reached. Each check now runs on its own, and one that can't run says so instead of stopping the page.</item>
+            <item>Restore Missing Workflow System creates all four tables: It now also creates the workflows table, and the tables match Joomla's own, including the column Joomla 6 added.</item>
+            <item>Custom workflows are left alone: A site with its own default workflow, or with fewer transitions than Joomla's own, no longer shows "Action Needed", and the fix doesn't add anything to it. If a site has workflows but no usable default, the fix explains what to set and changes nothing.</item>
+            <item>Workflow associations follow the category: Articles get the default stage of the workflow set for their category, instead of always the first stage. Articles whose workflow stage no longer exists are now found and repaired too, and items of other extensions with the same number no longer hide an article from the check.</item>
+            <item>Smart Search menu items: The missing items are added with Joomla's own menu class, so other menu items and their paths stay as they are, and a problem is reported instead of passed over.</item>
+            <item>Table backups: A backup that can't be completed now gives an error instead of an incomplete file. The files also restore correctly with other character set and SQL mode settings.</item>
+            <item>Uninstall message: Uninstalling no longer shows the "successfully installed" message.</item>
+        </fix>
+    </changelog>
+    <changelog>
+        <element>com_csquirkydbfixes</element>
+        <type>component</type>
         <version>1.2.2</version>
         <fix>
             <item>The two Smart Search table fixes now recreate the finder_tokens and finder_tokens_aggregate tables exactly as Joomla does, with the same collations and indexes. Smart Search worked either way.</item>
